@@ -1,0 +1,16 @@
+# Scientific computing
+numpy
+scipy
+pandas
+
+# Visualization
+matplotlib
+
+# Configuration
+pyyaml
+
+# Progress and utilities
+tqdm
+
+# Testing
+pytest
