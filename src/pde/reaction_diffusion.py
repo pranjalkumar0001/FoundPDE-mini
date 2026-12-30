@@ -1,4 +1,3 @@
-
 import numpy as np
 
 
@@ -40,6 +39,11 @@ def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, i
             u(x, 0) = 0.5 + 0.2*sin(2*pi*x/L)
 
         This keeps the solution initially within [0, 1].
+
+        Any finite, non-negative profile is accepted. With
+        M = max(1, max u(x, 0)), the solution stays in [0, M].
+        Negative data are rejected: solutions of the PDE can
+        then blow up in finite time.
 
     Returns
     -------
@@ -91,31 +95,54 @@ def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, i
     x = np.linspace(0.0, L, nx, endpoint=False)
 
     # --------------------------------------------------
-    # 3. Select a stable time step
+    # 3. Construct the initial condition
     # --------------------------------------------------
 
-    # Sufficient restrictions for the explicit update:
-    #
-    # D * dt / dx^2 <= 1/2
-    # r * dt <= 1
-    #
-    # These preserve the interval [0, 1] under
-    # the assumptions of the Fisher-KPP model.
+    if initial_condition is None:
 
-    dt_limits = []
+        u = (0.5+ 0.2 * np.sin(2.0 * np.pi * x / L))
 
-    if D > 0:
-        dt_limits.append(dx**2 / (2.0 * D))
-
-    if r > 0:
-        dt_limits.append(1.0 / r)
-
-    if dt_limits:
-        dt_max = min(dt_limits)
     else:
-        # No diffusion and no reaction.
-        # Any positive timestep is mathematically valid.
-        dt_max = None
+
+        u = np.asarray(initial_condition(x), dtype=float)
+
+    if u.shape != (nx,):
+        raise ValueError(
+            "initial_condition must return an array "
+            "with shape (nx,)."
+        )
+
+    if not np.all(np.isfinite(u)):
+        raise ValueError(
+            "Initial condition must contain only finite values."
+        )
+
+    if np.any(u < 0.0):
+        raise ValueError(
+            "Initial condition must be non-negative."
+        )
+
+    # Upper bound of the invariant region [0, M].
+
+    M = max(1.0, float(u.max()))
+
+    # --------------------------------------------------
+    # 4. Select a stable time step
+    # --------------------------------------------------
+
+    # Sufficient restriction for the explicit update to
+    # preserve [0, M], where M = max(1, max u0):
+    #
+    # 2 * D * dt / dx^2 + r * dt * max(1, M - 1) <= 1
+    #
+    # For data in [0, 1] (and up to M = 2) this is
+    # 2 * D * dt / dx^2 + r * dt <= 1.
+
+    rate = 2.0 * D / dx**2 + r * max(1.0, M - 1.0)
+
+    # rate == 0 means no diffusion and no reaction,
+    # so any positive timestep is valid.
+    dt_max = 1.0 / rate if rate > 0 else None
 
     if dt is None:
 
@@ -144,36 +171,6 @@ def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, i
     n_steps = max(1,int(np.ceil(t_end / dt_requested)))
 
     dt_actual = t_end / n_steps
-
-    # --------------------------------------------------
-    # 4. Construct the initial condition
-    # --------------------------------------------------
-
-    if initial_condition is None:
-
-        u = (0.5+ 0.2 * np.sin(2.0 * np.pi * x / L))
-
-    else:
-
-        u = np.asarray(initial_condition(x), dtype=float)
-
-    if u.shape != (nx,):
-        raise ValueError(
-            "initial_condition must return an array "
-            "with shape (nx,)."
-        )
-
-    if not np.all(np.isfinite(u)):
-        raise ValueError(
-            "Initial condition must contain only finite values."
-        )
-
-    # Fisher-KPP normalized concentration restriction.
-
-    if np.any(u < 0.0) or np.any(u > 1.0):
-        raise ValueError(
-            "Initial condition must satisfy 0 <= u <= 1."
-        )
 
     # --------------------------------------------------
     # 5. Allocate solution array

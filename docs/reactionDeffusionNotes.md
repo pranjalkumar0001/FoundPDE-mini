@@ -229,7 +229,7 @@ $$
 R(u)=ru(1-u)
 $$
 
-Assuming $r>0$ and $0\leq u\leq1$:
+Assuming $r>0$ and $u\geq0$:
 
 | Concentration | Reaction rate | Interpretation |
 |---|---|---|
@@ -648,49 +648,43 @@ u_i^{n+1}
 +r\Delta t\,u_i^n(1-u_i^n)
 $$
 
-If:
+Meeting the diffusion limit $\alpha\leq1/2$ and the reaction limit $r\Delta t\leq1$ **separately is not enough**. With $\alpha=1/2$, $r\Delta t=1$, $u_i^n=0.5$ and both neighbours equal to one:
 
 $$
-0\leq u_i^n\leq1
+u_i^{n+1}=1.25
 $$
 
-And:
+Assume $0\leq u^n\leq1$ and $\alpha\leq1/2$. All terms are then nonnegative. The largest result occurs when both neighbours equal one, giving:
 
 $$
-0\leq\alpha\leq\frac12
+1-u_i^{n+1}=(1-u_i^n)(1-2\alpha-r\Delta t\,u_i^n)
 $$
 
-Then the diffusion part is a nonnegative weighted combination of the neighbouring values.
-
-The reaction contribution is nonnegative for $0\leq u_i^n\leq1$.
-
-For the full update to remain at most one, a sufficient additional restriction is:
+This is nonnegative for every $u_i^n\in[0,1]$ exactly when:
 
 $$
-r\Delta t\leq1
+2\alpha+r\Delta t\leq1
 $$
 
-because:
+that is:
 
 $$
-u_i^n+r\Delta t\,u_i^n(1-u_i^n)\leq1
+\Delta t\leq\left(\frac{2D}{\Delta x^2}+r\right)^{-1}
 $$
 
-under this condition.
+### 11.4 Data Above the Carrying Capacity
 
-Thus, a useful sufficient condition for preserving the interval $0\leq u\leq1$ is:
+For initial data $u_0\geq0$, define $M=\max(1,\max u_0)$. The solution stays in $[0,M]$ if:
 
 $$
-\Delta t\leq
-\min\left(
-\frac{\Delta x^2}{2D},
-\frac{1}{r}
-\right)
+\Delta t\left(\frac{2D}{\Delta x^2}+r\max(1,M-1)\right)\leq1
 $$
 
-for positive $D,r$, under the stated assumptions.
+The upper bound needs $2\alpha+r\Delta t\leq1$ and the lower bound needs $2\alpha+r\Delta t(M-1)\leq1$. For $M\leq2$ this is the condition of Section 11.3.
 
-This is a sufficient positivity condition, not a universal necessary-and-sufficient stability limit.
+Negative data are excluded, since solutions can then blow up in finite time.
+
+These are sufficient conditions, not universal necessary-and-sufficient stability limits.
 
 ---
 
@@ -724,7 +718,7 @@ $$
 r\int_0^L u(1-u)\,dx
 $$
 
-For $0\leq u\leq1$, the right-hand side is nonnegative.
+For $0\leq u\leq1$, the right-hand side is nonnegative. Where $u>1$, the reaction removes mass.
 
 Thus, the total population generally increases until the reaction dynamics approach saturation.
 
@@ -852,7 +846,9 @@ $$
 
 This result applies to the standard Fisher-KPP travelling-front setting, with a front connecting the states $u=1$ and $u=0$.
 
-It provides a useful physical reference for studying front propagation.
+Sufficiently localised initial data, such as compactly supported data, evolve into a front moving at this minimum speed. Slowly decaying data can produce faster fronts.
+
+It provides a useful physical reference for studying front propagation. The current periodic-domain solver has not been validated against it.
 
 ---
 
@@ -906,69 +902,44 @@ This is useful for evaluating whether the model learns the underlying equation r
 
 ---
 
-## 16. Proposed Implementation and Validation Plan
+## 16. Implementation and Validation
 
 ### Solver
 
-File:
-
-`src/pde/reaction_diffusion.py`
-
-Proposed function:
+File: `src/pde/reaction_diffusion.py`
 
 ```python
-solve_reaction_diffusion(
-    nx=128,
-    L=1.0,
+x, t, u = solve_reaction_diffusion(
     D=0.01,
     r=1.0,
+    L=1.0,
+    nx=128,
     t_end=1.0,
     dt=None,
+    initial_condition=None,
 )
 ```
 
-The precise interface should follow the conventions established in the existing project solvers.
+Output shapes: `x` is `(nx,)`, `t` is `(nt,)`, `u` is `(nt, nx)`.
 
-Expected output:
-
-- Spatial coordinates: `(nx,)`
-- Time coordinates: `(nt,)`
-- Solution: `(nt, nx)`
+- The default initial condition is $0.5+0.2\sin(2\pi x/L)$.
+- Initial data must be finite and nonnegative.
+- With `dt=None`, the solver uses 90% of the limit in Section 11.4, then shortens the step to end exactly at `t_end`.
+- A requested `dt` above the limit raises `ValueError`.
 
 ### Tests
 
-File:
+File: `tests/pde/test_reaction_diffusion.py`
 
-`tests/pde/test_reaction_diffusion.py`
-
-Required tests:
-
-1. Output shape and finite values.
-2. Initial condition is preserved at the first output time.
-3. Periodic boundary behaviour.
-4. Zero-dynamics case.
-5. Heat-equation limit when $r=0$.
-6. Logistic ODE limit when $D=0$.
-7. Positivity and boundedness for suitable parameters and initial conditions.
-8. Numerical convergence under grid refinement.
+The tests cover output structure, initial and boundary handling, the heat and logistic limits, the discrete amplification factor, bounds (including $u_0>1$), mass behaviour, timestep rejection and invalid inputs.
 
 ### Validation Notebook
 
-File:
+File: `notebooks/reaction_diffusion_validation.ipynb`
 
-`notebooks/reaction_diffusion_validation.ipynb`
+The notebook covers the limiting cases, stability and bounds, mass balance, parameter effects, spatial and temporal refinement, and convergence of the full nonlinear equation.
 
-Suggested sections:
-
-1. Visualise the initial condition.
-2. Visualise the spatiotemporal solution.
-3. Separate the effects of diffusion and reaction.
-4. Verify the heat-equation limit.
-5. Verify the logistic ODE limit.
-6. Study stability and positivity.
-7. Study travelling-front behaviour.
-8. Perform grid-refinement experiments.
-9. Summarise numerical accuracy and limitations.
+Travelling-front behaviour is not yet studied.
 
 ---
 
@@ -979,7 +950,7 @@ Suggested sections:
 3. The Fisher-KPP equation uses logistic growth as its reaction mechanism.
 4. Its nonlinear reaction term introduces growth and saturation.
 5. Explicit FTCS provides a straightforward first implementation.
-6. The diffusion and reaction contributions impose timestep considerations.
+6. The diffusion and reaction contributions must be bounded together, not separately, when choosing the timestep.
 7. Total mass is generally not conserved because the reaction term creates or consumes the quantity.
 8. The limiting cases $r=0$ and $D=0$ provide valuable validation references.
 9. Fisher-KPP adds a distinct nonlinear reaction structure to the FoundPDE-mini dataset.

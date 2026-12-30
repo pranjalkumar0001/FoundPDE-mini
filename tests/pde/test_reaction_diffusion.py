@@ -405,27 +405,45 @@ def test_excessive_reaction_timestep_is_rejected():
         )
 
 
-def test_timestep_within_both_limits_is_accepted():
+def test_timestep_within_combined_limit_is_accepted():
     D = 0.01
     r = 1.0
     nx = 64
-
     dx = 1.0 / nx
-
-    dt_limit = min(
-        dx**2 / (2 * D),
-        1.0 / r,
-    )
+    dt_limit = 1.0 / (2 * D / dx**2 + r)
 
     x, t, u = solve_reaction_diffusion(
         D=D,
         r=r,
         nx=nx,
         t_end=0.01,
-        dt=0.5 * dt_limit,
+        dt=dt_limit,
     )
 
     assert np.all(np.isfinite(u))
+
+
+def test_timestep_within_separate_limits_only_is_rejected():
+    D = 0.01
+    nx = 64
+    dx = 1.0 / nx
+    r = 2 * D / dx**2
+    dt = 1.0 / r
+
+    with pytest.raises(ValueError):
+        solve_reaction_diffusion(D=D, r=r, nx=nx, t_end=dt, dt=dt)
+
+
+def test_large_initial_values_require_smaller_timestep():
+    with pytest.raises(ValueError):
+        solve_reaction_diffusion(
+            D=0.0,
+            r=1.0,
+            nx=64,
+            t_end=1.0,
+            dt=0.5,
+            initial_condition=lambda x: np.full_like(x, 5.0),
+        )
 
 
 # ============================================================
@@ -494,15 +512,23 @@ def test_initial_condition_below_zero_is_rejected():
         )
 
 
-def test_initial_condition_above_one_is_rejected():
-    def bad_initial_condition(x):
-        return 1.1 * np.ones_like(x)
+@pytest.mark.parametrize("M", [1.1, 2.0, 5.0, 20.0])
+def test_initial_values_above_one_stay_bounded(M):
+    def initial_condition(x):
+        u = np.full_like(x, M)
+        u[::2] = 0.0
+        return u
 
-    with pytest.raises(ValueError):
-        solve_reaction_diffusion(
-            nx=64,
-            initial_condition=bad_initial_condition,
-        )
+    x, t, u = solve_reaction_diffusion(
+        D=0.01,
+        r=2.0,
+        nx=64,
+        t_end=1.0,
+        initial_condition=initial_condition,
+    )
+
+    assert np.min(u) >= -1e-12
+    assert np.max(u) <= M * (1 + 1e-12)
 
 
 def test_initial_condition_nan_is_rejected():
