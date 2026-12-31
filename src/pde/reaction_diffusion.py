@@ -1,7 +1,9 @@
 import numpy as np
 
+from src.pde._timegrid import time_grid
 
-def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, initial_condition=None):
+
+def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, initial_condition=None, n_save=None):
     """
     Solve the one-dimensional Fisher-KPP reaction-diffusion equation:
 
@@ -44,6 +46,10 @@ def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, i
         M = max(1, max u(x, 0)), the solution stays in [0, M].
         Negative data are rejected: solutions of the PDE can
         then blow up in finite time.
+
+    n_save : int or None
+        Number of uniformly spaced times to return, including
+        0 and t_end. If None, every time step is returned.
 
     Returns
     -------
@@ -168,17 +174,13 @@ def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, i
 
     # Adjust the timestep to reach t_end exactly.
 
-    n_steps = max(1,int(np.ceil(t_end / dt_requested)))
-
-    dt_actual = t_end / n_steps
+    t, n_steps, dt_actual, stride = time_grid(t_end, dt_requested, n_save)
 
     # --------------------------------------------------
     # 5. Allocate solution array
     # --------------------------------------------------
 
-    t = np.linspace(0.0, t_end, n_steps + 1)
-
-    solution = np.zeros((n_steps + 1, nx), dtype=float)
+    solution = np.zeros((len(t), nx), dtype=float)
 
     solution[0] = u.copy()
 
@@ -186,7 +188,7 @@ def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, i
     # 6. Explicit FTCS time integration
     # --------------------------------------------------
 
-    for n in range(n_steps):
+    for n in range(1, n_steps + 1):
 
         u_right = np.roll(u, -1)
         u_left = np.roll(u, 1)
@@ -203,7 +205,8 @@ def solve_reaction_diffusion(D=0.01, r=1.0, L=1.0, nx=128, t_end=1.0, dt=None, i
 
         u_next = u + dt_actual * (D * diffusion + reaction)
 
-        solution[n + 1] = u_next
+        if n % stride == 0:
+            solution[n // stride] = u_next
 
         u = u_next
 

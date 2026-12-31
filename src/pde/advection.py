@@ -1,8 +1,10 @@
 
 import numpy as np
 
+from src.pde._timegrid import time_grid
 
-def solve_advection(c=1.0, L=1.0, nx=128, t_end=0.5, dt=None, initial_condition=None):
+
+def solve_advection(c=1.0, L=1.0, nx=128, t_end=0.5, dt=None, initial_condition=None, n_save=None, method="upwind"):
     """
     Solve the 1D linear advection equation:
 
@@ -33,6 +35,15 @@ def solve_advection(c=1.0, L=1.0, nx=128, t_end=0.5, dt=None, initial_condition=
     initial_condition : callable or None
         Function u0(x) defining the initial condition.
         Defaults to sin(2*pi*x/L).
+
+    method : {"upwind", "spectral"}
+        "upwind" is the first-order scheme; it adds numerical
+        diffusion. "spectral" shifts each Fourier mode exactly
+        and should be used to generate data.
+
+    n_save : int or None
+        Number of uniformly spaced times to return, including
+        0 and t_end. If None, every time step is returned.
 
     Returns
     -------
@@ -68,6 +79,9 @@ def solve_advection(c=1.0, L=1.0, nx=128, t_end=0.5, dt=None, initial_condition=
         if not np.isfinite(dt) or dt <= 0:
             raise ValueError("dt must be finite and positive.")
 
+    if method not in ("upwind", "spectral"):
+        raise ValueError("method must be 'upwind' or 'spectral'.")
+
     # 2. Construct spatial grid
 
     dx = L / nx
@@ -81,7 +95,7 @@ def solve_advection(c=1.0, L=1.0, nx=128, t_end=0.5, dt=None, initial_condition=
         if dt is None:
             dt = 0.9 * dt_max
 
-        elif dt > dt_max:
+        elif dt > dt_max * (1.0 + 1e-12):
             raise ValueError(
                 f"Unstable time step. dt must be <= {dt_max:.6e}"
             )
@@ -91,8 +105,7 @@ def solve_advection(c=1.0, L=1.0, nx=128, t_end=0.5, dt=None, initial_condition=
         dt = t_end if dt is None else min(dt, t_end)
 
     # Adjust time step so that t_end is reached exactly.
-    n_steps = int(np.ceil(t_end / dt))
-    dt = t_end / n_steps
+    t, n_steps, dt, stride = time_grid(t_end, dt, n_save)
 
     # 4. Construct initial condition
 
@@ -117,27 +130,33 @@ def solve_advection(c=1.0, L=1.0, nx=128, t_end=0.5, dt=None, initial_condition=
 
     # 5. Allocate solution arrays
 
-    t = np.linspace(0, t_end, n_steps + 1)
-
-    u = np.zeros((n_steps + 1, nx), dtype=float)
+    u = np.zeros((len(t), nx), dtype=float)
     u[0] = u0
 
-    # 6. Upwind time integration
+    # 6. Exact solution u0(x - c t), mode by mode
+
+    if method == "spectral":
+        wavenumber = 2 * np.pi * np.fft.rfftfreq(nx, d=dx)
+        phase = np.exp(-1j * c * np.outer(t[1:], wavenumber))
+        u[1:] = np.fft.irfft(np.fft.rfft(u0) * phase, n=nx, axis=1)
+        return x, t, u
+
+    # 7. Upwind time integration
 
     C = c * dt / dx
+    state = u0
 
-    for n in range(n_steps):
+    for n in range(1, n_steps + 1):
 
         if c > 0:
             # Positive velocity: information comes from the left.
-            u[n + 1] = u[n] - C * (u[n] - np.roll(u[n], 1))
+            state = state - C * (state - np.roll(state, 1))
 
         elif c < 0:
             # Negative velocity: information comes from the right.
-            u[n + 1] = u[n] - C * (np.roll(u[n], -1) - u[n])
+            state = state - C * (np.roll(state, -1) - state)
 
-        else:
-            # Zero velocity: solution remains unchanged.
-            u[n + 1] = u[n]
+        if n % stride == 0:
+            u[n // stride] = state
 
     return x, t, u

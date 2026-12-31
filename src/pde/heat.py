@@ -1,8 +1,10 @@
 
 import numpy as np
 
+from src.pde._timegrid import time_grid
 
-def solve_heat(nu=0.1, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None):
+
+def solve_heat(nu=0.1, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None, n_save=None):
     """
     Solve the 1D heat equation:
 
@@ -34,6 +36,10 @@ def solve_heat(nu=0.1, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None
         Must return a finite array of shape (nx,).
 
         Defaults to sin(2*pi*x/L).
+
+    n_save : int or None
+        Number of uniformly spaced times to return, including
+        0 and t_end. If None, every time step is returned.
 
     Returns
     -------
@@ -92,16 +98,14 @@ def solve_heat(nu=0.1, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None
         # Use a safety margin below the stability limit.
         dt = 0.45 * dt_max
 
-    elif dt > dt_max:
+    elif dt > dt_max * (1.0 + 1e-12):
         raise ValueError(
             f"Unstable time step. dt must be <= {dt_max:.6e}"
         )
 
     # Choose an integer number of steps so that
     # the simulation reaches t_end exactly.
-    n_steps = int(np.ceil(t_end / dt))
-
-    dt = t_end / n_steps
+    t, n_steps, dt, stride = time_grid(t_end, dt, n_save)
 
     # --------------------------------------------------
     # 4. Define the initial condition
@@ -130,9 +134,7 @@ def solve_heat(nu=0.1, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None
     # 5. Allocate solution arrays
     # --------------------------------------------------
 
-    t = np.linspace(0, t_end, n_steps + 1)
-
-    u = np.zeros((n_steps + 1, nx), dtype=float)
+    u = np.zeros((len(t), nx), dtype=float)
 
     # Store the initial spatial distribution.
     u[0] = u0
@@ -143,13 +145,18 @@ def solve_heat(nu=0.1, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None
 
     r = nu * dt / dx**2
 
-    for n in range(n_steps):
+    state = u0
 
-        u[n + 1] = u[n] + r * (
-            np.roll(u[n], 1)
-            - 2 * u[n]
-            + np.roll(u[n], -1)
+    for n in range(1, n_steps + 1):
+
+        state = state + r * (
+            np.roll(state, 1)
+            - 2 * state
+            + np.roll(state, -1)
         )
+
+        if n % stride == 0:
+            u[n // stride] = state
 
     # --------------------------------------------------
     # 7. Return the complete space-time solution

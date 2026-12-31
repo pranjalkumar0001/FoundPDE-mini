@@ -152,7 +152,7 @@ def test_time_grid_is_uniform():
     assert np.allclose(dt_values, dt_values[0])
 
 
-def test_spatial_grid_is_cell_centred():
+def test_spatial_grid_starts_at_zero():
 
     L = 2.0
     nx = 80
@@ -161,8 +161,8 @@ def test_spatial_grid_is_cell_centred():
 
     dx = L / nx
 
-    assert x[0] == pytest.approx(dx / 2)
-    assert x[-1] == pytest.approx(L - dx / 2)
+    assert x[0] == pytest.approx(0.0)
+    assert x[-1] == pytest.approx(L - dx)
     assert np.allclose(np.diff(x), dx)
 
 

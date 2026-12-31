@@ -1,6 +1,8 @@
 
 import numpy as np
 
+from src.pde._timegrid import time_grid
+
 
 def _rusanov_flux(u_left, u_right, k):
     """
@@ -30,7 +32,21 @@ def _rusanov_flux(u_left, u_right, k):
     return flux
 
 
-def _burgers_rhs(u, k, nu, dx):
+def _mc_slopes(u):
+    """Monotonized-central limited slope (times dx) in each cell."""
+
+    backward = u - np.roll(u, 1)
+    forward = np.roll(u, -1) - u
+
+    size = np.minimum(
+        0.5 * np.abs(backward + forward),
+        2.0 * np.minimum(np.abs(backward), np.abs(forward)),
+    )
+
+    return np.where(backward * forward > 0, np.sign(forward) * size, 0.0)
+
+
+def _burgers_rhs(u, k, nu, dx, method="rusanov"):
     """
     Calculate the spatial operator for viscous Burgers equation.
 
@@ -53,7 +69,11 @@ def _burgers_rhs(u, k, nu, dx):
 
     # 2. Calculate numerical fluxes at cell interfaces
 
-    flux_right = _rusanov_flux(u, u_right, k)
+    if method == "muscl":
+        half = 0.5 * _mc_slopes(u)
+        flux_right = _rusanov_flux(u + half, np.roll(u - half, -1), k)
+    else:
+        flux_right = _rusanov_flux(u, u_right, k)
 
     # The left-interface flux of each cell is the
     # right-interface flux of its left neighbour.
@@ -72,7 +92,7 @@ def _burgers_rhs(u, k, nu, dx):
     return advection + diffusion
 
 
-def solve_burgers(k=1.0, nu=0.01, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None):
+def solve_burgers(k=1.0, nu=0.01, L=1.0, nx=128, t_end=0.1, dt=None, initial_condition=None, n_save=None, method="rusanov"):
     """
     Solve the 1D viscous Burgers equation:
 
@@ -111,10 +131,19 @@ def solve_burgers(k=1.0, nu=0.01, L=1.0, nx=128, t_end=0.1, dt=None, initial_con
 
         Defaults to sin(2*pi*x/L).
 
+    method : {"rusanov", "muscl"}
+        "rusanov" uses first-order interface states. "muscl" uses
+        limited linear reconstruction (second order, much less
+        numerical diffusion) and should be used to generate data.
+
+    n_save : int or None
+        Number of uniformly spaced times to return, including
+        0 and t_end. If None, every time step is returned.
+
     Returns
     -------
     x : ndarray
-        Cell-centre spatial coordinates, shape (nx,).
+        Cell-centre coordinates i*dx, shape (nx,).
 
     t : ndarray
         Time coordinates, shape (n_steps + 1,).
@@ -148,12 +177,15 @@ def solve_burgers(k=1.0, nu=0.01, L=1.0, nx=128, t_end=0.1, dt=None, initial_con
         if not np.isfinite(dt) or dt <= 0:
             raise ValueError("dt must be finite and positive.")
 
+    if method not in ("rusanov", "muscl"):
+        raise ValueError("method must be 'rusanov' or 'muscl'.")
+
     # 2. Construct the spatial grid
 
     dx = L / nx
 
-    # Cell-centred finite-volume grid.
-    x = (np.arange(nx) + 0.5) * dx
+    # Cells are centred on x = i*dx, the grid used by all solvers.
+    x = np.arange(nx) * dx
 
     # 3. Construct initial condition
 
@@ -204,43 +236,41 @@ def solve_burgers(k=1.0, nu=0.01, L=1.0, nx=128, t_end=0.1, dt=None, initial_con
         else:
             dt = t_end
 
-    elif dt > dt_max:
+    elif dt > dt_max * (1.0 + 1e-12):
         raise ValueError(
             f"Unstable time step. dt must be <= {dt_max:.6e}"
         )
 
     # Adjust time step so that t_end is reached exactly.
-    n_steps = int(np.ceil(t_end / dt))
-    dt = t_end / n_steps
+    t, n_steps, dt, stride = time_grid(t_end, dt, n_save)
 
     # 5. Allocate solution arrays
 
-    t = np.linspace(0, t_end, n_steps + 1)
-
-    u = np.zeros((n_steps + 1, nx), dtype=float)
+    u = np.zeros((len(t), nx), dtype=float)
     u[0] = u0
 
     # 6. SSP-RK2 time integration
 
-    for n in range(n_steps):
+    state = u0
+
+    for n in range(1, n_steps + 1):
 
         # First Forward Euler stage
-        stage1 = u[n] + dt * _burgers_rhs(
-            u[n], k, nu, dx
-        )
+        stage1 = state + dt * _burgers_rhs(state, k, nu, dx, method)
 
         # Second Forward Euler stage
-        stage2 = stage1 + dt * _burgers_rhs(
-            stage1, k, nu, dx
-        )
+        stage2 = stage1 + dt * _burgers_rhs(stage1, k, nu, dx, method)
 
         # SSP-RK2 combination
-        u[n + 1] = 0.5 * u[n] + 0.5 * stage2
+        state = 0.5 * state + 0.5 * stage2
 
-        if not np.all(np.isfinite(u[n + 1])):
+        if not np.all(np.isfinite(state)):
             raise FloatingPointError(
-                f"Non-finite solution encountered at step {n + 1}."
+                f"Non-finite solution encountered at step {n}."
             )
+
+        if n % stride == 0:
+            u[n // stride] = state
 
     # 7. Return the complete space-time solution
 

@@ -627,14 +627,14 @@ $$
 The cell interfaces are:
 
 $$
-x_{i+\frac12}=i\Delta x
+x_{i+\frac12}=\left(i+\frac12\right)\Delta x
 $$
 
 and the cell centres are:
 
 $$
 \boxed{
-x_i=\left(i+\frac12\right)\Delta x
+x_i=i\Delta x
 }
 $$
 
@@ -646,7 +646,7 @@ $$
 
 This is a cell-centred grid.
 
-It differs from the point grid used in the earlier heat and advection solvers.
+The cell centres coincide with the grid points used by the heat, advection and reaction-diffusion solvers, so all solvers share one grid.
 
 ### 8.2 Cell averages
 
@@ -670,6 +670,10 @@ U_i^0\approx u_0(x_i)
 $$
 
 This is a midpoint approximation to the cell average.
+
+### 8.3 Second-order reconstruction
+
+With `method="muscl"`, each interface state comes from a limited linear profile in the cell (monotonized-central limiter) instead of the cell average. This greatly reduces numerical diffusion and should be used to generate data. The default `method="rusanov"` is first order.
 
 For smooth initial conditions, it provides a convenient starting approximation.
 
